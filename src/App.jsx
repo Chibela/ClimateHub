@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React from "react";
 import { Routes, Route } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import Landing from "./pages/Landing";
@@ -7,13 +7,8 @@ import CreatePost from "./pages/CreatePost";
 import PostPage from "./pages/PostPage";
 import Flashcards from "./pages/Flashcards";
 import Quiz from "./pages/Quiz";
-import { ensureUserId } from "./utils/auth";
 
 export default function App() {
-  useEffect(() => {
-    ensureUserId();
-  }, []);
-
   return (
     <div className="app-container">
       <Navbar />

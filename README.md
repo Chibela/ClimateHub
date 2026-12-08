@@ -52,8 +52,8 @@ The following **required** functionality is completed:
 ## Optional Features
 
 - [x] Web app implements pseudo-authentication
-  - Random user ID assigned and associated with posts
-  - Only creators can edit/delete their posts
+  - Every visitor is signed in automatically with Supabase anonymous auth (no sign-up form)
+  - Only creators can edit/delete their posts and comments, enforced in the database with Row Level Security
 - [x] Interface customization (calm nature + social media style theme)
 - [x] Users can add flags such as "Question" or "Opinion"
 - [x] Users can filter posts by flags
@@ -66,7 +66,15 @@ The following **required** functionality is completed:
 - Simple climate knowledge quiz section
 - Smooth responsive layout
 - Supabase-integrated image storage
-- Like toggle system to prevent spam liking
+- Like toggle system to prevent spam liking (one like per user, enforced by a unique index)
+
+## Running Locally
+
+1. `npm install`
+2. Create `.env` with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and optionally `VITE_SUPABASE_BUCKET` (defaults to `post-images`).
+3. In the Supabase dashboard, enable **Authentication → Sign In / Providers → Allow anonymous sign-ins**.
+4. Apply the SQL in [`supabase/migrations/`](supabase/migrations/) (SQL Editor, or `supabase db push`).
+5. `npm run dev`
 
 ## Video Walkthrough
 

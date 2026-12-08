@@ -1,50 +1,26 @@
-import React, { useEffect, useState } from "react";
-import { supabase } from "../lib/supabaseClient";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { getUserId } from "../utils/auth";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 
 dayjs.extend(relativeTime);
 
-export default function PostCard({ post, showContent = false, onToggled }) {
-  const [liked, setLiked] = useState(false);
-  const [likeCount, setLikeCount] = useState(post.like_count ?? 0);
+/**
+ * Presentational card. Like state lives in the parent so the feed can load
+ * "which posts have I liked" in a single query.
+ */
+export default function PostCard({ post, liked, onToggleLike, showContent = false }) {
+  const [busy, setBusy] = useState(false);
+  const likeCount = post.like_count ?? 0;
 
-  useEffect(() => {
-    setLikeCount(post.like_count ?? 0);
-    // check if current user liked
-    (async () => {
-      const { data, error } = await supabase
-        .from("post_likes")
-        .select("*")
-        .eq("post_id", post.id)
-        .eq("user_id", getUserId())
-        .limit(1);
-      if (!error && data && data.length > 0) setLiked(true);
-      else setLiked(false);
-    })();
-  }, [post]);
-
-  async function toggleLike() {
-    const userId = getUserId();
-    if (!liked) {
-      // insert like (if unique constraint prevents duplicates)
-      const { error } = await supabase.from("post_likes").insert([{ post_id: post.id, user_id: userId }]);
-      if (error) {
-        // maybe duplicate; ignore
-        console.error("like error", error);
-      }
-      setLiked(true);
-      setLikeCount((c) => c + 1);
-    } else {
-      // remove like
-      const { error } = await supabase.from("post_likes").delete().match({ post_id: post.id, user_id: userId });
-      if (error) console.error("unlike error", error);
-      setLiked(false);
-      setLikeCount((c) => Math.max(0, c - 1));
+  async function handleLike() {
+    if (!onToggleLike || busy) return;
+    setBusy(true);
+    try {
+      await onToggleLike(post);
+    } finally {
+      setBusy(false);
     }
-    if (onToggled) onToggled(); // parent can refresh if needed
   }
 
   return (
@@ -65,7 +41,12 @@ export default function PostCard({ post, showContent = false, onToggled }) {
       </div>
 
       <div className="post-card-footer">
-        <button onClick={toggleLike} className="btn" style={{background: liked ? '#fecaca' : '#e5e7eb', color: '#1a2e2a'}}>
+        <button
+          onClick={handleLike}
+          disabled={!onToggleLike || busy}
+          className="btn"
+          style={{ background: liked ? "#fecaca" : "#e5e7eb", color: "#1a2e2a" }}
+        >
           {liked ? "❤️ Liked" : "🤍 Like"} ({likeCount})
         </button>
         <Link to={`/post/${post.id}`} className="post-card-footer-link">View</Link>

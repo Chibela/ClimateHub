@@ -1,16 +1,17 @@
 import React, { useState } from "react";
-import { supabase, STORAGE_BUCKET } from "../lib/supabaseClient";
-import { getUserId } from "../utils/auth";
+import { supabase } from "../lib/supabaseClient";
+import { uploadPostImage, removePostImage } from "../lib/storage";
+import { useAuth } from "../auth/context";
 import { useNavigate } from "react-router-dom";
 import LoadingSpinner from "../components/LoadingSpinner";
 
 export default function CreatePost() {
+  const { user, ready, error: authError } = useAuth();
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [flags, setFlags] = useState("");
   const [imageFile, setImageFile] = useState(null);
   const [imageUrlInput, setImageUrlInput] = useState("");
-  const [secret, setSecret] = useState("");
   const [referencedId, setReferencedId] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -19,52 +20,36 @@ export default function CreatePost() {
     setFlags(flags === flag ? "" : flag);
   }
 
-  async function uploadImage(file) {
-    const ext = file.name.split(".").pop();
-    const fileName = `${Date.now()}.${ext}`;
-    const path = `${fileName}`;
-    const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(path, file, { cacheControl: "3600", upsert: false });
-    if (error) throw error;
-    const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(path);
-    return data.publicUrl;
-  }
-
   async function handleSubmit(e) {
     e.preventDefault();
 
     if (!title.trim()) return alert("Title required");
-    if (!secret.trim()) return alert("Please set a secret key (used to edit/delete)");
+    if (!user) return alert("You're not signed in yet. Please refresh and try again.");
 
     setLoading(true);
+    let uploadedUrl = null;
 
     try {
-      const user_id = getUserId() || `anonymous_${Date.now()}`;
-
-      // Upload image if file exists
-      let image_url = imageUrlInput?.trim() || null;
+      let image_url = imageUrlInput.trim() || null;
       if (imageFile) {
-        image_url = await uploadImage(imageFile);
+        uploadedUrl = await uploadPostImage(imageFile, user.id);
+        image_url = uploadedUrl;
       }
 
-      // Prepare row to insert
-      const row = {
-        title,
-        content: content?.trim() || null,
+      // user_id is filled in by the database from the signed-in session.
+      const { error } = await supabase.from("posts").insert({
+        title: title.trim(),
+        content: content.trim() || null,
         image_url,
         flags: flags ? [flags] : [],
-        user_id,
-        secret_key: secret,
-        referenced_post: referencedId?.trim() || null,
-      };
-
-      console.log("Inserting row:", row);
-
-      const { data, error } = await supabase.from("posts").insert([row]).select().single();
+        referenced_post: referencedId.trim() || null,
+      });
       if (error) throw error;
 
       navigate("/community");
     } catch (err) {
       console.error(err);
+      if (uploadedUrl) await removePostImage(uploadedUrl); // don't leave an orphaned file
       alert("Error creating post: " + (err.message || err));
     } finally {
       setLoading(false);
@@ -77,12 +62,12 @@ export default function CreatePost() {
       <form onSubmit={handleSubmit} className="create-post-form">
         <div className="form-group">
           <label>Title *</label>
-          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="I recycled 10 plastic bottles today..." required />
+          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="I recycled 10 plastic bottles today..." maxLength={200} required />
         </div>
 
         <div className="form-group">
           <label>Content</label>
-          <textarea value={content} onChange={e => setContent(e.target.value)} rows="4" placeholder="Add details..."></textarea>
+          <textarea value={content} onChange={e => setContent(e.target.value)} rows="4" maxLength={5000} placeholder="Add details..."></textarea>
         </div>
 
         <div className="form-group">
@@ -93,7 +78,8 @@ export default function CreatePost() {
 
         <div className="form-group">
           <label>Upload image file</label>
-          <input type="file" accept="image/*" onChange={(e) => setImageFile(e.target.files?.[0] || null)} />
+          <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" onChange={(e) => setImageFile(e.target.files?.[0] || null)} />
+          <div className="form-group-small-text">JPEG, PNG, GIF or WebP, up to 5 MB</div>
         </div>
 
         <div className="form-group">
@@ -110,16 +96,13 @@ export default function CreatePost() {
           <input value={referencedId} onChange={e => setReferencedId(e.target.value)} placeholder="Optional: id of the post you want to reference" />
         </div>
 
-        <div className="form-group">
-          <label>Secret Key * (used to edit/delete)</label>
-          <input value={secret} onChange={e => setSecret(e.target.value)} placeholder="Pick a secret only you know" required />
-        </div>
+        {authError && <div className="form-group-small-text">Sign-in failed: {authError}</div>}
 
         <div className="form-actions">
-          <button type="submit" className="btn-submit" disabled={loading}>
-            {loading ? "Posting..." : "Create Post"}
+          <button type="submit" className="btn-submit" disabled={loading || !user}>
+            {loading ? "Posting..." : !ready ? "Connecting..." : "Create Post"}
           </button>
-          <button type="button" onClick={() => { setTitle(""); setContent(""); setImageFile(null); setImageUrlInput(""); setFlags(""); setSecret(""); setReferencedId(""); }} className="btn-reset">Reset</button>
+          <button type="button" onClick={() => { setTitle(""); setContent(""); setImageFile(null); setImageUrlInput(""); setFlags(""); setReferencedId(""); }} className="btn-reset">Reset</button>
         </div>
 
         {loading && <LoadingSpinner size={36} />}
