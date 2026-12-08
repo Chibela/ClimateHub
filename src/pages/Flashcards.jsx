@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 
 const cards = [
   { title: "COP (Conference of the Parties)", text: "COP is the decision-making body of the UNFCCC. It meets annually to negotiate climate action and implementation." },
@@ -24,7 +24,7 @@ export default function Flashcards() {
       <h1 className="flashcards-title">Climate Change Info</h1>
       <div className="flashcards-viewer">
         <AnimatePresence mode="wait">
-          <motion.div
+          <Motion.div
             key={index}
             initial={{ opacity: 0, x: 50 }}
             animate={{ opacity: 1, x: 0 }}
@@ -34,7 +34,7 @@ export default function Flashcards() {
           >
             <h2>{cards[index].title}</h2>
             <p>{cards[index].text}</p>
-          </motion.div>
+          </Motion.div>
         </AnimatePresence>
 
         <div className="flashcards-controls">

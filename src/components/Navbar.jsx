@@ -9,9 +9,9 @@ export default function Navbar() {
         <div className="navbar-inner">
           <div className="navbar-logo-section">
             <Link to="/" className="navbar-logo-link">
-              <div className="navbar-logo-icon">CH</div>
+              <img src="/climate-hub-icon.png" alt="" className="navbar-logo-icon" width="40" height="40" />
               <div className="navbar-logo-text">
-                <h1>Climate Hub</h1>
+                <h1>Climate <span>Hub</span></h1>
                 <p>Share. Learn. Act.</p>
               </div>
             </Link>
