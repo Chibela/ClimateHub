@@ -274,7 +274,8 @@ const ScrollExpandMedia = ({
       } else if (!mediaFullyExpanded) {
         e.preventDefault();
         // Increase sensitivity for mobile, especially when scrolling back
-        const scrollFactor = deltaY < 0 ? 0.008 : 0.005; // Higher sensitivity for scrolling back
+        // About two thumb swipes to fully expand; slightly faster when scrolling back.
+        const scrollFactor = deltaY < 0 ? 0.004 : 0.0025;
         const scrollDelta = deltaY * scrollFactor;
         const newProgress = Math.min(
           Math.max(scrollProgress + scrollDelta, 0),
@@ -337,19 +338,35 @@ const ScrollExpandMedia = ({
     };
   }, [scrollProgress, mediaFullyExpanded, touchStartY]);
 
+  // Distance from the top of the page to the hero (e.g. a sticky navbar), so
+  // the hero fills exactly the rest of the screen instead of 100dvh, which
+  // would push its bottom (and the "scroll" hint) below the fold.
+  const [topOffset, setTopOffset] = useState<number>(0);
+
   useEffect(() => {
-    const checkIfMobile = (): void => {
+    const measure = (): void => {
       setIsMobileState(window.innerWidth < 768);
+      if (sectionRef.current) {
+        setTopOffset(
+          Math.max(
+            0,
+            Math.round(
+              sectionRef.current.getBoundingClientRect().top + window.scrollY,
+            ),
+          ),
+        );
+      }
     };
 
-    checkIfMobile();
-    window.addEventListener("resize", checkIfMobile);
+    measure();
+    window.addEventListener("resize", measure);
 
-    return () => window.removeEventListener("resize", checkIfMobile);
+    return () => window.removeEventListener("resize", measure);
   }, []);
 
+  const heroHeight = `calc(100dvh - ${topOffset}px)`;
   const mediaWidth = 300 + scrollProgress * (isMobileState ? 650 : 1250);
-  const mediaHeight = 400 + scrollProgress * (isMobileState ? 200 : 400);
+  const mediaHeight = 400 + scrollProgress * (isMobileState ? 400 : 400);
   const textTranslateX = scrollProgress * (isMobileState ? 180 : 150);
 
   const firstWord = title ? title.split(" ")[0] : "";
@@ -360,8 +377,14 @@ const ScrollExpandMedia = ({
       ref={sectionRef}
       className="transition-colors duration-700 ease-in-out overflow-x-hidden"
     >
-      <section className="relative flex flex-col items-center justify-start min-h-[100dvh]">
-        <div className="relative w-full flex flex-col items-center min-h-[100dvh]">
+      <section
+        className="relative flex flex-col items-center justify-start"
+        style={{ minHeight: heroHeight }}
+      >
+        <div
+          className="relative w-full flex flex-col items-center"
+          style={{ minHeight: heroHeight }}
+        >
           <motion.div
             className="absolute inset-0 z-0 h-full"
             initial={{ opacity: 0 }}
@@ -374,7 +397,7 @@ const ScrollExpandMedia = ({
               aria-hidden="true"
               width={1920}
               height={1080}
-              className="w-screen h-screen"
+              className="w-full h-full"
               style={{
                 objectFit: "cover",
                 objectPosition: "center",
@@ -385,14 +408,17 @@ const ScrollExpandMedia = ({
           </motion.div>
 
           <div className="container mx-auto flex flex-col items-center justify-start relative z-10">
-            <div className="flex flex-col items-center justify-center w-full h-[100dvh] relative">
+            <div
+              className="flex flex-col items-center justify-center w-full relative"
+              style={{ height: heroHeight }}
+            >
               <div
                 className="absolute z-0 top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 transition-none rounded-2xl"
                 style={{
                   width: `${mediaWidth}px`,
                   height: `${mediaHeight}px`,
                   maxWidth: "95vw",
-                  maxHeight: "85vh",
+                  maxHeight: `calc(${heroHeight} * 0.9)`,
                   boxShadow: "0px 0px 50px rgba(0, 0, 0, 0.3)",
                 }}
               >
