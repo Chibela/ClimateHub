@@ -1,11 +1,11 @@
 import React, { Suspense, lazy } from "react";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, useLocation } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import LoadingSpinner from "./components/LoadingSpinner";
-import Landing from "./pages/Landing";
 
 // Load each page only when it's visited (keeps framer-motion, dayjs etc.
 // out of the initial bundle).
+const Landing = lazy(() => import("./pages/Landing"));
 const Community = lazy(() => import("./pages/Community"));
 const CreatePost = lazy(() => import("./pages/CreatePost"));
 const PostPage = lazy(() => import("./pages/PostPage"));
@@ -14,10 +14,14 @@ const Quiz = lazy(() => import("./pages/Quiz"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 export default function App() {
+  const { pathname } = useLocation();
+  // The landing page hero is full-bleed, so drop the main column's width cap there.
+  const mainClass = pathname === "/" ? "app-main app-main--bleed" : "app-main";
+
   return (
     <div className="app-container">
       <Navbar />
-      <main className="app-main">
+      <main className={mainClass}>
         <Suspense fallback={<LoadingSpinner size={40} />}>
           <Routes>
             <Route path="/" element={<Landing />} />
