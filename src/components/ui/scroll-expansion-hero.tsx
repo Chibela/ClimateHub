@@ -195,6 +195,8 @@ interface ScrollExpandMediaProps {
   mediaSrc: string;
   posterSrc?: string;
   bgImageSrc: string;
+  /** Optional portrait background for phones (< 768px); a landscape photo crops to a thin strip there. */
+  bgImageMobileSrc?: string;
   title?: string;
   date?: string;
   scrollToExpand?: string;
@@ -207,6 +209,7 @@ const ScrollExpandMedia = ({
   mediaSrc,
   posterSrc,
   bgImageSrc,
+  bgImageMobileSrc,
   title,
   date,
   scrollToExpand,
@@ -227,7 +230,81 @@ const ScrollExpandMedia = ({
 
   // For native <video>: hidden until it is actually playing.
   const [videoPlaying, setVideoPlaying] = useState<boolean>(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   useEffect(() => setVideoPlaying(false), [mediaSrc]);
+
+  // Make muted autoplay work on phones. React sets `muted` only as a DOM
+  // property, not as the HTML attribute iOS Safari checks before allowing
+  // autoplay; and Low Power Mode / Data Saver block autoplay entirely, so we
+  // also retry on the visitor's first tap or swipe (a user gesture).
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = true;
+    video.defaultMuted = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+
+    const tryPlay = () => {
+      if (video.paused) video.play().catch(() => {});
+    };
+    const gestures = ["touchend", "click", "keydown"] as const;
+    tryPlay();
+    video.addEventListener("canplay", tryPlay);
+    gestures.forEach((g) => window.addEventListener(g, tryPlay, { passive: true }));
+
+    return () => {
+      video.removeEventListener("canplay", tryPlay);
+      gestures.forEach((g) => window.removeEventListener(g, tryPlay));
+    };
+  }, [mediaSrc, mediaType]);
+
+  // Touch "snap": the hero follows the finger, and on release it animates the
+  // rest of the way in the direction of the swipe, so one swipe expands (or
+  // collapses) it instead of needing many small swipes.
+  const progressRef = useRef<number>(0);
+  const snapFrame = useRef<number | null>(null);
+  const swipeDirection = useRef<number>(0);
+  useEffect(() => {
+    progressRef.current = scrollProgress;
+  }, [scrollProgress]);
+
+  const cancelSnap = () => {
+    if (snapFrame.current !== null) {
+      cancelAnimationFrame(snapFrame.current);
+      snapFrame.current = null;
+    }
+  };
+
+  const snapTo = (target: 0 | 1) => {
+    cancelSnap();
+    const from = progressRef.current;
+    if (from === target) return;
+    const duration = 150 + 550 * Math.abs(target - from);
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min((now - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - t, 3); // ease-out cubic
+      const value = from + (target - from) * eased;
+      progressRef.current = value;
+      setScrollProgress(value);
+      if (t < 1) {
+        snapFrame.current = requestAnimationFrame(step);
+        return;
+      }
+      snapFrame.current = null;
+      if (target === 1) {
+        setMediaFullyExpanded(true);
+        setShowContent(true);
+      } else {
+        setShowContent(false);
+      }
+    };
+    snapFrame.current = requestAnimationFrame(step);
+  };
+
+  useEffect(() => cancelSnap, []);
 
   useEffect(() => {
     setScrollProgress(0);
@@ -259,6 +336,8 @@ const ScrollExpandMedia = ({
     };
 
     const handleTouchStart = (e: TouchEvent) => {
+      cancelSnap(); // the finger takes over from any running snap
+      swipeDirection.current = 0;
       setTouchStartY(e.touches[0].clientY);
     };
 
@@ -273,10 +352,10 @@ const ScrollExpandMedia = ({
         e.preventDefault();
       } else if (!mediaFullyExpanded) {
         e.preventDefault();
-        // Increase sensitivity for mobile, especially when scrolling back
-        // About two thumb swipes to fully expand; slightly faster when scrolling back.
-        const scrollFactor = deltaY < 0 ? 0.004 : 0.0025;
-        const scrollDelta = deltaY * scrollFactor;
+        if (Math.abs(deltaY) > 1) swipeDirection.current = Math.sign(deltaY);
+        // While dragging, a finger travel of ~60% of the screen height is a
+        // full expansion; releasing earlier snaps the rest of the way.
+        const scrollDelta = deltaY / (window.innerHeight * 0.6);
         const newProgress = Math.min(
           Math.max(scrollProgress + scrollDelta, 0),
           1,
@@ -296,6 +375,11 @@ const ScrollExpandMedia = ({
 
     const handleTouchEnd = (): void => {
       setTouchStartY(0);
+      const progress = progressRef.current;
+      if (!mediaFullyExpanded && progress > 0 && progress < 1) {
+        if (swipeDirection.current > 0) snapTo(1);
+        else if (swipeDirection.current < 0) snapTo(0);
+      }
     };
 
     const handleScroll = (): void => {
@@ -391,19 +475,24 @@ const ScrollExpandMedia = ({
             animate={{ opacity: 1 - scrollProgress }}
             transition={{ duration: 0.1 }}
           >
-            <img
-              src={bgImageSrc}
-              alt=""
-              aria-hidden="true"
-              width={1920}
-              height={1080}
-              className="w-full h-full"
-              style={{
-                objectFit: "cover",
-                objectPosition: "center",
-              }}
-              fetchPriority="high"
-            />
+            <picture>
+              {bgImageMobileSrc && (
+                <source media="(max-width: 767px)" srcSet={bgImageMobileSrc} />
+              )}
+              <img
+                src={bgImageSrc}
+                alt=""
+                aria-hidden="true"
+                width={1920}
+                height={1080}
+                className="w-full h-full"
+                style={{
+                  objectFit: "cover",
+                  objectPosition: "center",
+                }}
+                fetchPriority="high"
+              />
+            </picture>
             <div className="absolute inset-0 bg-black/10" />
           </motion.div>
 
@@ -480,6 +569,7 @@ const ScrollExpandMedia = ({
                       )}
                       <video
                         key={mediaSrc}
+                        ref={videoRef}
                         src={mediaSrc}
                         autoPlay
                         muted

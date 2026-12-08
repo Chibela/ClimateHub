@@ -5,6 +5,10 @@ import ScrollExpandMedia from "@/components/ui/scroll-expansion-hero";
 // Unsplash (Unsplash License)
 // https://unsplash.com/photos/a-group-of-wind-turbines-on-top-of-a-lush-green-hillside-VxrqDeapMak
 import bgImg from "../assets/wind-turbines-bg.jpg";
+// Phone background (portrait): wind turbines on green hills, by Spencer DeMera
+// on Unsplash (Unsplash License)
+// https://unsplash.com/photos/green-hills-with-wind-turbines-under-a-bright-blue-sky-2BXtXc9CzS8
+import bgImgMobile from "../assets/wind-turbines-bg-mobile.jpg";
 
 // Hero video: "A rainbow is seen over the Victoria Falls", free on Pexels
 // (Pexels License) — https://www.pexels.com/video/a-rainbow-is-seen-over-the-victoria-falls-16680519/
@@ -28,6 +32,7 @@ export default function Landing() {
       mediaSrc={videoSrc}
       posterSrc={HERO_VIDEO.poster}
       bgImageSrc={bgImg}
+      bgImageMobileSrc={bgImgMobile}
       title="Turn Small Actions Into Global Impact"
       date="Climate Hub"
       scrollToExpand="Scroll to explore"
