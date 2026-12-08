@@ -1,18 +1,23 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
+import { TURNSTILE_SITE_KEY, getCaptchaToken } from "../lib/captcha";
 import { AuthContext } from "./context";
 
 // Shared across mounts so React StrictMode's double effect doesn't create
 // two anonymous users.
 let sessionPromise = null;
 
-function ensureSession() {
+function ensureSession(getToken) {
   sessionPromise ??= (async () => {
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
     if (data.session) return data.session;
 
-    const res = await supabase.auth.signInAnonymously();
+    // New visitor: pass the human check (if enabled), then sign in.
+    const captchaToken = getToken ? await getToken() : undefined;
+    const res = await supabase.auth.signInAnonymously(
+      captchaToken ? { options: { captchaToken } } : undefined
+    );
     if (res.error) throw res.error;
     return res.data.session;
   })().catch((err) => {
@@ -23,6 +28,7 @@ function ensureSession() {
 }
 
 export default function AuthProvider({ children }) {
+  const captchaRef = useRef(null);
   const [state, setState] = useState(() =>
     supabase
       ? { user: null, ready: false, error: null }
@@ -40,7 +46,9 @@ export default function AuthProvider({ children }) {
       // storage unavailable (private mode etc.) - nothing to clean up
     }
 
-    ensureSession()
+    const getToken = TURNSTILE_SITE_KEY ? () => getCaptchaToken(captchaRef.current) : null;
+
+    ensureSession(getToken)
       .then((session) => {
         if (active) setState({ user: session.user, ready: true, error: null });
       })
@@ -60,5 +68,11 @@ export default function AuthProvider({ children }) {
     };
   }, []);
 
-  return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={state}>
+      {children}
+      {/* Turnstile renders here; invisible unless a checkbox is needed. */}
+      {TURNSTILE_SITE_KEY && <div ref={captchaRef} className="captcha-box" />}
+    </AuthContext.Provider>
+  );
 }

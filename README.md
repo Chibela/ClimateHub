@@ -71,7 +71,7 @@ The following **required** functionality is completed:
 ## Running Locally
 
 1. `npm install`
-2. Create `.env` with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and optionally `VITE_SUPABASE_BUCKET` (defaults to `post-images`).
+2. Create `.env` with `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and optionally `VITE_SUPABASE_BUCKET` (defaults to `post-images`) and `VITE_TURNSTILE_SITE_KEY` (Cloudflare Turnstile CAPTCHA; leave unset to skip it).
 3. In the Supabase dashboard, enable **Authentication → Sign In / Providers → Allow anonymous sign-ins**.
 4. Apply the SQL in [`supabase/migrations/`](supabase/migrations/) (SQL Editor, or `supabase db push`).
 5. `npm run dev`
