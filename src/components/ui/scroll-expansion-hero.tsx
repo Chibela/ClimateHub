@@ -219,7 +219,6 @@ const ScrollExpandMedia = ({
   const [scrollProgress, setScrollProgress] = useState<number>(0);
   const [showContent, setShowContent] = useState<boolean>(false);
   const [mediaFullyExpanded, setMediaFullyExpanded] = useState<boolean>(false);
-  const [touchStartY, setTouchStartY] = useState<number>(0);
   const [isMobileState, setIsMobileState] = useState<boolean>(false);
 
   const sectionRef = useRef<HTMLDivElement | null>(null);
@@ -260,167 +259,218 @@ const ScrollExpandMedia = ({
     };
   }, [mediaSrc, mediaType]);
 
-  // Touch "snap": the hero follows the finger, and on release it animates the
-  // rest of the way in the direction of the swipe, so one swipe expands (or
-  // collapses) it instead of needing many small swipes.
+  /*
+   * Scroll / swipe interaction.
+   *
+   * - One wheel notch or one swipe in a direction animates ("snaps") the hero
+   *   the rest of the way, instead of needing many small scrolls.
+   * - On touch, the hero follows the finger, then snaps on release.
+   * - Once expanded, the page scrolls natively. The hero only collapses on a
+   *   deliberate upward scroll that starts at the top of the page, never from
+   *   leftover momentum of a fast scroll/flick that just reached the top.
+   * - Listeners are attached once and read live values from refs, so touches
+   *   and scroll ticks don't re-render the page or re-attach listeners (which
+   *   made touch scrolling feel sticky).
+   */
   const progressRef = useRef<number>(0);
+  const expandedRef = useRef<boolean>(false);
   const snapFrame = useRef<number | null>(null);
+  const snapTarget = useRef<0 | 1 | null>(null);
+  const touchLastY = useRef<number | null>(null);
+  const touchStartedAtTop = useRef<boolean>(false);
   const swipeDirection = useRef<number>(0);
+  const atTopSince = useRef<number>(0); // when the page last arrived at the top
+  const swallowWheelStream = useRef<boolean>(false); // eat inertia after a snap
+  const lastWheelAt = useRef<number>(0);
+  const wheelGestureStartedAtTop = useRef<boolean>(false);
+
   useEffect(() => {
-    progressRef.current = scrollProgress;
-  }, [scrollProgress]);
+    // Settle time for scroll momentum: wheel/flick inertia that arrives right
+    // after a snap or right as the page reaches the top is ignored.
+    const INERTIA_MS = 450;
 
-  const cancelSnap = () => {
-    if (snapFrame.current !== null) {
-      cancelAnimationFrame(snapFrame.current);
+    const setProgress = (value: number) => {
+      const clamped = Math.min(Math.max(value, 0), 1);
+      progressRef.current = clamped;
+      setScrollProgress(clamped);
+      if (clamped < 0.75) setShowContent(false);
+    };
+
+    // While the hero is locked, tell the browser up front not to pan the page
+    // (instead of starting a native scroll and cancelling it mid-gesture,
+    // which can leave the next swipe dead). Native scrolling returns once
+    // the hero is expanded.
+    const root = document.documentElement;
+    const lockTouchScroll = (locked: boolean) => {
+      root.style.touchAction = locked ? "none" : "";
+    };
+
+    const setExpanded = (expanded: boolean) => {
+      expandedRef.current = expanded;
+      setMediaFullyExpanded(expanded);
+      lockTouchScroll(!expanded);
+      if (expanded) setShowContent(true);
+    };
+
+    const cancelSnap = () => {
+      if (snapFrame.current !== null) cancelAnimationFrame(snapFrame.current);
       snapFrame.current = null;
-    }
-  };
+      snapTarget.current = null;
+    };
 
-  const snapTo = (target: 0 | 1) => {
-    cancelSnap();
-    const from = progressRef.current;
-    if (from === target) return;
-    const duration = 150 + 550 * Math.abs(target - from);
-    const start = performance.now();
-    const step = (now: number) => {
-      const t = Math.min((now - start) / duration, 1);
-      const eased = 1 - Math.pow(1 - t, 3); // ease-out cubic
-      const value = from + (target - from) * eased;
-      progressRef.current = value;
-      setScrollProgress(value);
-      if (t < 1) {
-        snapFrame.current = requestAnimationFrame(step);
+    const snapTo = (target: 0 | 1) => {
+      if (snapTarget.current === target) return; // already heading there
+      cancelSnap();
+      const from = progressRef.current;
+      if (from === target) {
+        if (target === 1) setExpanded(true);
         return;
       }
-      snapFrame.current = null;
-      if (target === 1) {
-        setMediaFullyExpanded(true);
-        setShowContent(true);
+      snapTarget.current = target;
+      const duration = 150 + 550 * Math.abs(target - from);
+      const start = performance.now();
+      const step = (now: number) => {
+        const t = Math.min((now - start) / duration, 1);
+        const eased = 1 - Math.pow(1 - t, 3); // ease-out cubic
+        setProgress(from + (target - from) * eased);
+        if (t < 1) {
+          snapFrame.current = requestAnimationFrame(step);
+          return;
+        }
+        snapFrame.current = null;
+        snapTarget.current = null;
+        // The rest of the wheel/trackpad stream that triggered this snap is
+        // momentum, not a new request: don't let it scroll or re-trigger.
+        swallowWheelStream.current = true;
+        if (target === 1) setExpanded(true);
+      };
+      snapFrame.current = requestAnimationFrame(step);
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      const now = performance.now();
+      // Wheel/trackpad momentum arrives as a continuous stream of events; a
+      // gap means the visitor started a new, deliberate scroll.
+      const newGesture = now - lastWheelAt.current > 200;
+      lastWheelAt.current = now;
+      if (newGesture) {
+        swallowWheelStream.current = false;
+        wheelGestureStartedAtTop.current =
+          window.scrollY <= 5 && now - atTopSince.current > INERTIA_MS;
+      }
+      if (swallowWheelStream.current) {
+        e.preventDefault();
+        return;
+      }
+
+      if (expandedRef.current) {
+        // Collapse only on a new upward scroll that began at the top, never
+        // on momentum from a fast scroll that just arrived there.
+        const deliberateAtTop =
+          wheelGestureStartedAtTop.current && window.scrollY <= 5;
+        if (e.deltaY < 0 && deliberateAtTop) {
+          e.preventDefault();
+          setExpanded(false);
+          snapTo(0);
+        }
+        return; // otherwise: normal page scrolling
+      }
+
+      // Hero not expanded: the page is locked while it animates.
+      e.preventDefault();
+      if (e.deltaY > 0) snapTo(1);
+      else if (e.deltaY < 0 && progressRef.current > 0) snapTo(0);
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      touchLastY.current = e.touches[0].clientY;
+      touchStartedAtTop.current =
+        window.scrollY <= 5 &&
+        performance.now() - atTopSince.current > INERTIA_MS;
+      swipeDirection.current = 0;
+      if (!expandedRef.current) cancelSnap(); // the finger takes over
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (touchLastY.current === null) return;
+      const touchY = e.touches[0].clientY;
+      const deltaY = touchLastY.current - touchY; // > 0 = swiping up
+
+      if (expandedRef.current) {
+        // Pulling down from the very top collapses the hero.
+        if (touchStartedAtTop.current && window.scrollY <= 5 && deltaY < -8) {
+          e.preventDefault();
+          setExpanded(false);
+          swipeDirection.current = -1;
+          touchLastY.current = touchY;
+        }
+        return; // otherwise: normal page scrolling
+      }
+
+      e.preventDefault();
+      if (Math.abs(deltaY) > 1) swipeDirection.current = Math.sign(deltaY);
+      // ~60% of the screen height of finger travel = full expansion.
+      setProgress(progressRef.current + deltaY / (window.innerHeight * 0.6));
+      if (progressRef.current >= 1) setExpanded(true);
+      touchLastY.current = touchY;
+    };
+
+    const handleTouchEnd = () => {
+      touchLastY.current = null;
+      if (expandedRef.current) return;
+      if (swipeDirection.current > 0) snapTo(1);
+      else if (swipeDirection.current < 0 && progressRef.current > 0) snapTo(0);
+    };
+
+    const handleScroll = () => {
+      if (!expandedRef.current) {
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (window.scrollY <= 5) {
+        if (!atTopSince.current) atTopSince.current = performance.now();
       } else {
-        setShowContent(false);
+        atTopSince.current = 0;
       }
     };
-    snapFrame.current = requestAnimationFrame(step);
-  };
 
-  useEffect(() => cancelSnap, []);
+    // The page starts at the top, so a first deliberate gesture counts.
+    atTopSince.current = performance.now() - INERTIA_MS - 1;
+    lockTouchScroll(!expandedRef.current);
 
+    const opts = { passive: false } as const;
+    const onWheel = handleWheel as unknown as EventListener;
+    const onTouchStart = handleTouchStart as unknown as EventListener;
+    const onTouchMove = handleTouchMove as unknown as EventListener;
+
+    window.addEventListener("wheel", onWheel, opts);
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, opts);
+    window.addEventListener("touchend", handleTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+    window.addEventListener("scroll", handleScroll, { passive: true });
+
+    return () => {
+      cancelSnap();
+      lockTouchScroll(false); // never leave other pages unscrollable
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", handleTouchEnd);
+      window.removeEventListener("touchcancel", handleTouchEnd);
+      window.removeEventListener("scroll", handleScroll);
+    };
+  }, []);
+
+  // Reset when the media type changes.
   useEffect(() => {
+    progressRef.current = 0;
+    expandedRef.current = false;
+    document.documentElement.style.touchAction = "none";
     setScrollProgress(0);
     setShowContent(false);
     setMediaFullyExpanded(false);
   }, [mediaType]);
-
-  useEffect(() => {
-    const handleWheel = (e: WheelEvent) => {
-      if (mediaFullyExpanded && e.deltaY < 0 && window.scrollY <= 5) {
-        setMediaFullyExpanded(false);
-        e.preventDefault();
-      } else if (!mediaFullyExpanded) {
-        e.preventDefault();
-        const scrollDelta = e.deltaY * 0.0009;
-        const newProgress = Math.min(
-          Math.max(scrollProgress + scrollDelta, 0),
-          1,
-        );
-        setScrollProgress(newProgress);
-
-        if (newProgress >= 1) {
-          setMediaFullyExpanded(true);
-          setShowContent(true);
-        } else if (newProgress < 0.75) {
-          setShowContent(false);
-        }
-      }
-    };
-
-    const handleTouchStart = (e: TouchEvent) => {
-      cancelSnap(); // the finger takes over from any running snap
-      swipeDirection.current = 0;
-      setTouchStartY(e.touches[0].clientY);
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (!touchStartY) return;
-
-      const touchY = e.touches[0].clientY;
-      const deltaY = touchStartY - touchY;
-
-      if (mediaFullyExpanded && deltaY < -20 && window.scrollY <= 5) {
-        setMediaFullyExpanded(false);
-        e.preventDefault();
-      } else if (!mediaFullyExpanded) {
-        e.preventDefault();
-        if (Math.abs(deltaY) > 1) swipeDirection.current = Math.sign(deltaY);
-        // While dragging, a finger travel of ~60% of the screen height is a
-        // full expansion; releasing earlier snaps the rest of the way.
-        const scrollDelta = deltaY / (window.innerHeight * 0.6);
-        const newProgress = Math.min(
-          Math.max(scrollProgress + scrollDelta, 0),
-          1,
-        );
-        setScrollProgress(newProgress);
-
-        if (newProgress >= 1) {
-          setMediaFullyExpanded(true);
-          setShowContent(true);
-        } else if (newProgress < 0.75) {
-          setShowContent(false);
-        }
-
-        setTouchStartY(touchY);
-      }
-    };
-
-    const handleTouchEnd = (): void => {
-      setTouchStartY(0);
-      const progress = progressRef.current;
-      if (!mediaFullyExpanded && progress > 0 && progress < 1) {
-        if (swipeDirection.current > 0) snapTo(1);
-        else if (swipeDirection.current < 0) snapTo(0);
-      }
-    };
-
-    const handleScroll = (): void => {
-      if (!mediaFullyExpanded) {
-        window.scrollTo(0, 0);
-      }
-    };
-
-    window.addEventListener("wheel", handleWheel as unknown as EventListener, {
-      passive: false,
-    });
-    window.addEventListener("scroll", handleScroll as EventListener);
-    window.addEventListener(
-      "touchstart",
-      handleTouchStart as unknown as EventListener,
-      { passive: false },
-    );
-    window.addEventListener(
-      "touchmove",
-      handleTouchMove as unknown as EventListener,
-      { passive: false },
-    );
-    window.addEventListener("touchend", handleTouchEnd as EventListener);
-
-    return () => {
-      window.removeEventListener(
-        "wheel",
-        handleWheel as unknown as EventListener,
-      );
-      window.removeEventListener("scroll", handleScroll as EventListener);
-      window.removeEventListener(
-        "touchstart",
-        handleTouchStart as unknown as EventListener,
-      );
-      window.removeEventListener(
-        "touchmove",
-        handleTouchMove as unknown as EventListener,
-      );
-      window.removeEventListener("touchend", handleTouchEnd as EventListener);
-    };
-  }, [scrollProgress, mediaFullyExpanded, touchStartY]);
 
   // Distance from the top of the page to the hero (e.g. a sticky navbar), so
   // the hero fills exactly the rest of the screen instead of 100dvh, which
@@ -459,7 +509,10 @@ const ScrollExpandMedia = ({
   return (
     <div
       ref={sectionRef}
-      className="transition-colors duration-700 ease-in-out overflow-x-hidden"
+      // overflow-x: clip (not hidden): `hidden` silently makes the wrapper a
+      // vertical scroll container, which swallowed the first swipe/wheel
+      // scroll after the hero expanded instead of scrolling the page.
+      className="transition-colors duration-700 ease-in-out overflow-x-clip"
     >
       <section
         className="relative flex flex-col items-center justify-start"
