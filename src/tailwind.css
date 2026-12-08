@@ -1,0 +1,11 @@
+/*
+ * Tailwind CSS v4 entry.
+ *
+ * Preflight (Tailwind's CSS reset) is intentionally NOT imported: the app's
+ * hand-written styles in styles.css rely on browser defaults it would reset.
+ * Utilities are left unlayered so they beat the element selectors in
+ * styles.css (e.g. `h2 { font-weight: 600 }`) when both apply.
+ */
+@layer theme;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css";

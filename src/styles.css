@@ -1216,3 +1216,10 @@ a { color: inherit; text-decoration: none; }
     padding: 1.5rem;
   }
 }
+
+/* ============== FULL-BLEED PAGES ============== */
+/* Used on the landing page so the scroll-expansion hero can span the viewport. */
+.app-main.app-main--bleed {
+  max-width: none;
+  padding: 0;
+}
