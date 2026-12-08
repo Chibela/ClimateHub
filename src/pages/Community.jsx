@@ -1,51 +1,95 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { supabase } from "../lib/supabaseClient";
+import { setLike, fetchLikedPostIds } from "../lib/likes";
+import { useAuth } from "../auth/context";
 import LoadingSpinner from "../components/LoadingSpinner";
 import PostCard from "../components/PostCard";
 
+// Apply a Realtime change to the local list instead of refetching everything.
+function applyChange(posts, { eventType, new: row, old }) {
+  if (eventType === "INSERT") return [row, ...posts.filter((p) => p.id !== row.id)];
+  if (eventType === "UPDATE") return posts.map((p) => (p.id === row.id ? row : p));
+  if (eventType === "DELETE") return posts.filter((p) => p.id !== old.id);
+  return posts;
+}
+
+function withToggled(set, id, on) {
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+}
+
 export default function Community() {
+  const { user } = useAuth();
   const [posts, setPosts] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [likedIds, setLikedIds] = useState(() => new Set());
+  const [loading, setLoading] = useState(Boolean(supabase));
   const [sortBy, setSortBy] = useState("created_at");
   const [query, setQuery] = useState("");
   const [flagFilter, setFlagFilter] = useState("All");
   const [showContent, setShowContent] = useState(false);
 
-  async function fetchPosts() {
-    setLoading(true);
-    if (!supabase) {
-      setPosts([]);
-      setLoading(false);
-      return;
-    }
-
-    const { data, error } = await supabase
-      .from("posts_with_like_counts") // Use the view
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error(error);
-      setPosts([]);
-      setLoading(false);
-      return;
-    }
-
-    setPosts(data || []);
-    setLoading(false);
-  }
-
+  // Posts (like_count is a column, kept in sync by a database trigger).
   useEffect(() => {
-    fetchPosts();
+    if (!supabase) return;
+    let active = true;
+
+    supabase
+      .from("posts")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) console.error(error);
+        setPosts(data ?? []);
+        setLoading(false);
+      });
 
     const channel = supabase
-      .channel("public:community")
-      .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, fetchPosts)
-      .on("postgres_changes", { event: "*", schema: "public", table: "post_likes" }, fetchPosts)
+      .channel("community-posts")
+      .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, (payload) =>
+        setPosts((prev) => applyChange(prev, payload))
+      )
       .subscribe();
 
-    return () => supabase.removeChannel(channel);
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
   }, []);
+
+  // Which posts the current user has liked: one query, not one per card.
+  useEffect(() => {
+    if (!supabase || !user) return;
+    let active = true;
+    fetchLikedPostIds(user.id)
+      .then((ids) => active && setLikedIds(ids))
+      .catch((err) => console.error(err));
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  async function toggleLike(post) {
+    if (!user) return;
+    const like = !likedIds.has(post.id);
+    const delta = like ? 1 : -1;
+    const bump = (d) =>
+      setPosts((ps) => ps.map((p) => (p.id === post.id ? { ...p, like_count: (p.like_count ?? 0) + d } : p)));
+
+    // Optimistic update; Realtime then delivers the authoritative count.
+    setLikedIds((s) => withToggled(s, post.id, like));
+    bump(delta);
+    try {
+      await setLike(post.id, user.id, like);
+    } catch (err) {
+      console.error(err);
+      setLikedIds((s) => withToggled(s, post.id, !like));
+      bump(-delta);
+      alert("Couldn't update your like. Please try again.");
+    }
+  }
 
   const filtered = useMemo(() => {
     let arr = posts.slice();
@@ -107,7 +151,13 @@ export default function Community() {
         ) : (
           <div className="posts-grid">
             {filtered.map(p => (
-              <PostCard key={p.id} post={p} showContent={showContent} onToggled={fetchPosts} />
+              <PostCard
+                key={p.id}
+                post={p}
+                liked={likedIds.has(p.id)}
+                onToggleLike={user ? toggleLike : undefined}
+                showContent={showContent}
+              />
             ))}
           </div>
         )}
