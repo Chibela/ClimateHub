@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 import Navbar from "./components/Navbar";
+import SiteTabBar from "./components/SiteTabBar";
 import LoadingSpinner from "./components/LoadingSpinner";
 
 // Load each page only when it's visited (keeps framer-motion, dayjs etc.
@@ -34,6 +35,8 @@ export default function App() {
           </Routes>
         </Suspense>
       </main>
+      {/* Phones only (hidden above 820px by CSS); the header has the PC version. */}
+      <SiteTabBar placement="bottom" />
     </div>
   );
 }

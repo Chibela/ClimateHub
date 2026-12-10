@@ -383,6 +383,13 @@ const ScrollExpandMedia = ({
     };
 
     const handleTouchStart = (e: TouchEvent) => {
+      // Touches on other interactive overlays (e.g. a bottom tab bar marked
+      // data-hero-ignore) are theirs, not a swipe on the hero.
+      if ((e.target as Element | null)?.closest?.("[data-hero-ignore]")) {
+        touchLastY.current = null;
+        swipeDirection.current = 0;
+        return;
+      }
       touchLastY.current = e.touches[0].clientY;
       touchStartedAtTop.current =
         window.scrollY <= 5 &&
@@ -498,7 +505,9 @@ const ScrollExpandMedia = ({
     return () => window.removeEventListener("resize", measure);
   }, []);
 
-  const heroHeight = `calc(100dvh - ${topOffset}px)`;
+  // --scroll-hero-bottom-inset: room to leave for anything fixed at the bottom
+  // of the screen (e.g. a mobile tab bar); 0 unless the page sets it.
+  const heroHeight = `calc(100dvh - ${topOffset}px - var(--scroll-hero-bottom-inset, 0px))`;
   const mediaWidth = 300 + scrollProgress * (isMobileState ? 650 : 1250);
   const mediaHeight = 400 + scrollProgress * (isMobileState ? 400 : 400);
   const textTranslateX = scrollProgress * (isMobileState ? 180 : 150);
