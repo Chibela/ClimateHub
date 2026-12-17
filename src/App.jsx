@@ -8,7 +8,6 @@ import LoadingSpinner from "./components/LoadingSpinner";
 // out of the initial bundle).
 const Landing = lazy(() => import("./pages/Landing"));
 const Community = lazy(() => import("./pages/Community"));
-const CreatePost = lazy(() => import("./pages/CreatePost"));
 const PostPage = lazy(() => import("./pages/PostPage"));
 const Flashcards = lazy(() => import("./pages/Flashcards"));
 const Quiz = lazy(() => import("./pages/Quiz"));
@@ -16,8 +15,10 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 
 export default function App() {
   const { pathname } = useLocation();
-  // The landing page hero is full-bleed, so drop the main column's width cap there.
-  const mainClass = pathname === "/" ? "app-main app-main--bleed" : "app-main";
+  // The landing page hero is full-bleed, so drop the main column's width cap
+  // there. Community is wider to fit profile | feed | news.
+  const mainClass =
+    pathname === "/" ? "app-main app-main--bleed" : pathname === "/community" ? "app-main app-main--wide" : "app-main";
 
   return (
     <div className="app-container">
@@ -27,7 +28,6 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Landing />} />
             <Route path="/community" element={<Community />} />
-            <Route path="/create" element={<CreatePost />} />
             <Route path="/post/:id" element={<PostPage />} />
             <Route path="/flashcards" element={<Flashcards />} />
             <Route path="/quiz" element={<Quiz />} />
