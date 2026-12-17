@@ -18,8 +18,15 @@ export default function PostPageRoute() {
 
 function authorLabel(row, user) {
   if (user && row.user_id === user.id) return "You";
+  if (row.alias) return row.alias;
   if (row.user_id) return `Member ${row.user_id.slice(0, 6)}`;
   return row.legacy_user_id || "Anonymous";
+}
+
+/** Photos from the feed (media) or the older single image_url. */
+function postImages(post) {
+  if (Array.isArray(post.media) && post.media.length > 0) return post.media;
+  return post.image_url ? [{ url: post.image_url, alt: post.title || "" }] : [];
 }
 
 function PostPage({ id }) {
@@ -132,17 +139,19 @@ function PostPage({ id }) {
   }
 
   function startEditing() {
-    setEditTitle(post.title);
+    setEditTitle(post.title || "");
     setEditContent(post.content || "");
     setEditing(true);
   }
 
   async function handleSaveEdit() {
-    if (!editTitle.trim()) return alert("Title can't be empty");
+    if (!editTitle.trim() && !editContent.trim() && postImages(post).length === 0) {
+      return alert("A post needs some text or a photo");
+    }
     setSaving(true);
     const { data, error } = await supabase
       .from("posts")
-      .update({ title: editTitle.trim(), content: editContent.trim() || null })
+      .update({ title: editTitle.trim() || null, content: editContent.trim() || null })
       .eq("id", post.id)
       .select();
     setSaving(false);
@@ -202,7 +211,7 @@ function PostPage({ id }) {
 
       <div className="post-page-header">
         <div>
-          <h2 className="post-page-title">{post.title}</h2>
+          <h2 className="post-page-title">{post.title || `Post by ${authorLabel(post, user)}`}</h2>
           <div className="post-page-meta">
             {authorLabel(post, user)} • {dayjs(post.created_at).format("MMM D, YYYY h:mm A")}
             {post.updated_at && " (edited)"} • {post.like_count ?? 0} ❤️
@@ -227,11 +236,13 @@ function PostPage({ id }) {
         </div>
       </div>
 
-      {post.image_url && <img src={post.image_url} alt={post.title} className="post-page-image" />}
+      {postImages(post).map((m, i) => (
+        <img key={i} src={m.url} alt={m.alt || "Photo shared with this post"} className="post-page-image" />
+      ))}
 
       {!editing ? <p className="post-page-content">{post.content}</p> : (
         <div className="post-page-edit-form">
-          <input value={editTitle} onChange={e => setEditTitle(e.target.value)} maxLength={200} />
+          <input value={editTitle} onChange={e => setEditTitle(e.target.value)} maxLength={200} placeholder="Title (optional)" />
           <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={4} maxLength={5000} />
           <div className="post-page-edit-actions">
             <button onClick={handleSaveEdit} disabled={saving} className="btn-save">{saving ? "Saving..." : "Save"}</button>

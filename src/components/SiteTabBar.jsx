@@ -5,7 +5,7 @@ import MeniscusTabBar from "@/components/ui/meniscus-liquid-tab-bar";
 // The site's main navigation as a liquid tab bar, used in two places:
 //   placement="top"    in the header on PC (the bead hangs below the header)
 //   placement="bottom" pinned to the bottom of the screen on phones
-// Same five destinations as before; bead colours follow the nature palette.
+// Four destinations; bead colours follow the nature palette.
 const TABS = [
   {
     label: "Home",
@@ -29,17 +29,6 @@ const TABS = [
         <path d="M3.2 19.6a5.8 5.8 0 0 1 11.6 0" />
         <path d="M15.3 5.4a3.2 3.2 0 0 1 0 6.1" />
         <path d="M17.6 14.3a5.8 5.8 0 0 1 3.2 5.3" />
-      </>
-    ),
-  },
-  {
-    label: "Create",
-    path: "/create",
-    accent: "#c9f24a", // lime: the main call to action
-    icon: (
-      <>
-        <rect x="3.8" y="3.8" width="16.4" height="16.4" rx="4.2" />
-        <path d="M12 8.2v7.6M8.2 12h7.6" />
       </>
     ),
   },
@@ -82,9 +71,8 @@ const SITE_PALETTE = {
 // Which tab a URL belongs to (posts live under Community).
 function tabIndexFor(pathname) {
   if (pathname.startsWith("/community") || pathname.startsWith("/post/")) return 1;
-  if (pathname.startsWith("/create")) return 2;
-  if (pathname.startsWith("/flashcards")) return 3;
-  if (pathname.startsWith("/quiz")) return 4;
+  if (pathname.startsWith("/flashcards")) return 2;
+  if (pathname.startsWith("/quiz")) return 3;
   return 0;
 }
 

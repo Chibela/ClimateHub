@@ -42,7 +42,7 @@ export default function Landing() {
           Share how you're fighting climate change, learn new facts, and inspire others.
         </p>
         <div className="landing-hero-buttons justify-center">
-          <Link to="/create" className="btn btn-primary">Create Post</Link>
+          <Link to="/community" state={{ compose: 1 }} className="btn btn-primary">Create Post</Link>
           <Link to="/community" className="btn btn-secondary">Explore Community</Link>
         </div>
 
